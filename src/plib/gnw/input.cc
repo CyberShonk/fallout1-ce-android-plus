@@ -45,6 +45,32 @@ typedef funcdata* FuncPtr;
 
 static const int CONTROLLER_CURSOR_STEP = 4;
 static SDL_GameController* gController = NULL;
+static bool menuNavigation = false;
+static bool waitForRelease = false;
+static Uint32 heldButtons = 0;
+static Uint32 pressedButtons = 0;
+
+static void open_controller()
+{
+    for (int i = 0; gController == NULL && i < SDL_NumJoysticks(); i++) {
+        if (SDL_IsGameController(i)) {
+            gController = SDL_GameControllerOpen(i);
+        }
+    }
+    heldButtons = pressedButtons = 0;
+    waitForRelease = true;
+}
+
+void controller_set_menu_navigation(bool enabled)
+{
+    menuNavigation = enabled;
+    waitForRelease = true;
+}
+
+bool controller_pressed(SDL_GameControllerButton button)
+{
+    return (pressedButtons & (1u << button)) != 0;
+}
 
 static int get_input_buffer();
 static void pause_game();
@@ -141,7 +167,7 @@ int GNW_input_init(int use_msec_timer)
     if ((SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER) == 0) {
         SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
     }
-    gController = SDL_GameControllerOpen(0);
+    open_controller();
     // NULL controller is non-fatal; game stays mouse/touch-only.
 
     if (GNW_kb_set() == -1) {
@@ -1106,32 +1132,50 @@ static void process_controller_input()
         return;
     }
 
+    Uint32 current = 0;
+    static_assert(SDL_CONTROLLER_BUTTON_MAX <= 32, "Controller mask overflow");
+    for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++) {
+        if (SDL_GameControllerGetButton(gController, static_cast<SDL_GameControllerButton>(i))) {
+            current |= 1u << i;
+        }
+    }
+    pressedButtons = current & ~heldButtons;
+    heldButtons = current;
+    if (waitForRelease) {
+        waitForRelease = current != 0;
+        pressedButtons = 0;
+    }
+    if (menuNavigation || waitForRelease) {
+        mouse_simulate_input(0, 0, 0);
+        return;
+    }
+
     int dx = 0;
     int dy = 0;
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_UP)) {
+    if (heldButtons & (1u << SDL_CONTROLLER_BUTTON_DPAD_UP)) {
         dy -= CONTROLLER_CURSOR_STEP;
     }
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) {
+    if (heldButtons & (1u << SDL_CONTROLLER_BUTTON_DPAD_DOWN)) {
         dy += CONTROLLER_CURSOR_STEP;
     }
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) {
+    if (heldButtons & (1u << SDL_CONTROLLER_BUTTON_DPAD_LEFT)) {
         dx -= CONTROLLER_CURSOR_STEP;
     }
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) {
+    if (heldButtons & (1u << SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) {
         dx += CONTROLLER_CURSOR_STEP;
     }
 
     int buttons = 0;
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_A)) {
+    if (heldButtons & (1u << SDL_CONTROLLER_BUTTON_A)) {
         buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
     }
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_B)) {
+    if (heldButtons & (1u << SDL_CONTROLLER_BUTTON_B)) {
         buttons |= MOUSE_STATE_RIGHT_BUTTON_DOWN;
     }
 
     mouse_simulate_input(dx, dy, buttons);
 
-    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_X)) {
+    if (controller_pressed(SDL_CONTROLLER_BUTTON_X)) {
         KeyboardData data;
         data.key = SDL_SCANCODE_ESCAPE;
         data.down = 1;
@@ -1152,6 +1196,18 @@ void GNW95_process_message()
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
+        case SDL_CONTROLLERDEVICEADDED:
+            if (gController == NULL) {
+                open_controller();
+            }
+            break;
+        case SDL_CONTROLLERDEVICEREMOVED:
+            if (gController != NULL && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gController)) == e.cdevice.which) {
+                SDL_GameControllerClose(gController);
+                gController = NULL;
+                open_controller();
+            }
+            break;
         case SDL_MOUSEMOTION:
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:

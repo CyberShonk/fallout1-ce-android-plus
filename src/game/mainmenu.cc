@@ -319,6 +319,13 @@ unsigned int main_menu_get_timeout()
 int main_menu_loop()
 {
     in_main_menu = true;
+    controller_set_menu_navigation(true);
+    int focus = MAIN_MENU_BUTTON_NEW_GAME;
+    int marked = -1;
+    // Save a narrow strip left of the buttons for the focus indicator.
+    unsigned char strip[12 * 210];
+    unsigned char* marker = main_window_buf + 40 * MAIN_MENU_WINDOW_WIDTH + 408;
+    buf_to_buf(marker, 12, 210, MAIN_MENU_WINDOW_WIDTH, strip, 12);
 
     bool oldCursorIsHidden = mouse_hidden();
     if (oldCursorIsHidden) {
@@ -332,6 +339,30 @@ int main_menu_loop()
         sharedFpsLimiter.mark();
 
         int keyCode = get_input();
+        if (controller_pressed(SDL_CONTROLLER_BUTTON_DPAD_UP)) {
+            focus = (focus + MAIN_MENU_BUTTON_COUNT - 1) % MAIN_MENU_BUTTON_COUNT;
+            tick = get_time();
+        } else if (controller_pressed(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) {
+            focus = (focus + 1) % MAIN_MENU_BUTTON_COUNT;
+            tick = get_time();
+        } else if (controller_pressed(SDL_CONTROLLER_BUTTON_A)) {
+            keyCode = button_values[focus];
+        } else if (controller_pressed(SDL_CONTROLLER_BUTTON_B)) {
+            focus = MAIN_MENU_BUTTON_EXIT;
+            tick = get_time();
+        }
+
+        int next = gnw_controller_active() ? focus : -1;
+        if (marked != next) {
+            buf_to_buf(strip, 12, 210, 12, marker, MAIN_MENU_WINDOW_WIDTH);
+            if (next >= 0) {
+                int y = 58 + 41 * next;
+                win_box(main_window, 408, y - 6, 419, y + 6, colorTable[32767]);
+                win_box(main_window, 409, y - 5, 418, y + 5, colorTable[32767]);
+            }
+            win_draw(main_window);
+            marked = next;
+        }
 
         for (int buttonIndex = 0; buttonIndex < MAIN_MENU_BUTTON_COUNT; buttonIndex++) {
             if (keyCode == button_values[buttonIndex] || keyCode == toupper(button_values[buttonIndex])) {
@@ -390,6 +421,8 @@ int main_menu_loop()
         mouse_hide();
     }
 
+    controller_set_menu_navigation(false);
+    buf_to_buf(strip, 12, 210, 12, marker, MAIN_MENU_WINDOW_WIDTH);
     in_main_menu = false;
 
     return rc;

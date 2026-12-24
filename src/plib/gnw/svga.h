@@ -28,7 +28,6 @@ void svga_exit();
 int screenGetWidth();
 int screenGetHeight();
 void handleWindowSizeChanged();
-void svga_set_gameplay_view(bool enabled);
 void renderPresent();
 
 } // namespace fallout

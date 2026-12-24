@@ -17,6 +17,9 @@ typedef int(ScreenDumpFunc)(int width, int height, unsigned char* buffer, unsign
 int GNW_input_init(int use_msec_timer);
 void GNW_input_exit();
 int get_input();
+bool gnw_controller_active();
+void controller_set_menu_navigation(bool enabled);
+bool controller_pressed(SDL_GameControllerButton button);
 void get_input_position(int* x, int* y);
 void process_bk();
 void GNW_add_input_buffer(int a1);

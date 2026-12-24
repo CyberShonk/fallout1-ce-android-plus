@@ -414,12 +414,6 @@ void mouse_hide()
 }
 
 // 0x4B4DD8
-bool gnw_controller_active();
-
-// Touch gesture coordinates are in physical window space; convert to the
-// logical screen space the mouse lives in.
-void svga_renderer_output_size(int* width, int* height);
-
 void mouse_info()
 {
     if (!have_mouse) {
@@ -442,16 +436,9 @@ void mouse_info()
         switch (gesture.type) {
         case kTap:
         {
-            int outW;
-            int outH;
-            svga_renderer_output_size(&outW, &outH);
-
-            if (outW <= 0 || outH <= 0) {
-                break;
-            }
-
-            int tapX = gesture.x * screenGetWidth() / outW;
-            int tapY = gesture.y * screenGetHeight() / outH;
+            // touch.cc already converted normalized events to logical coordinates.
+            int tapX = gesture.x - mouse_hotx;
+            int tapY = gesture.y - mouse_hoty;
 
             if (gesture.numberOfTouches == 1) {
                 mouse_simulate_input(tapX - mouse_x, tapY - mouse_y, MOUSE_STATE_LEFT_BUTTON_DOWN);

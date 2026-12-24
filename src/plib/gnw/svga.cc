@@ -25,15 +25,6 @@ SDL_Surface* gSdlTextureSurface = NULL;
 // TODO: Remove once migration to update-render cycle is completed.
 FpsLimiter sharedFpsLimiter;
 
-// True while the gameplay view is active (set by main_game_loop());
-// false for menus, dialogues and movies.
-static bool gGameplayView = false;
-
-void svga_set_gameplay_view(bool enabled)
-{
-    gGameplayView = enabled;
-}
-
 // 0x4CB310
 void GNW95_SetPaletteEntries(unsigned char* palette, int start, int count)
 {
@@ -91,11 +82,24 @@ void GNW95_ShowRect(unsigned char* src, unsigned int srcPitch, unsigned int a3, 
 
 bool svga_init(VideoOptions* video_options)
 {
+#if !defined(__ANDROID__)
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+#endif
 
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
         return false;
     }
+
+#if defined(__ANDROID__)
+    // Preserve non-default resolution overrides and non-square devices.
+    SDL_DisplayMode mode;
+    if (video_options->fullscreen && video_options->scale == 1
+        && video_options->width == 640 && video_options->height == 480
+        && SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.w == 720 && mode.h == 720) {
+        video_options->width = mode.w;
+        video_options->height = mode.h;
+    }
+#endif
 
     Uint32 windowFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI;
 
@@ -188,6 +192,12 @@ static bool createRenderer(int width, int height)
         return false;
     }
 
+    // SDL applies the same aspect-fit viewport to rendering and finger events.
+    if (SDL_RenderSetLogicalSize(gSdlRenderer, width, height) != 0) {
+        destroyRenderer();
+        return false;
+    }
+
     gSdlTexture = SDL_CreateTexture(gSdlRenderer, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, width, height);
     if (gSdlTexture == NULL) {
         return false;
@@ -230,60 +240,12 @@ void handleWindowSizeChanged()
     createRenderer(screenGetWidth(), screenGetHeight());
 }
 
-void svga_renderer_output_size(int* width, int* height)
-{
-    *width = 0;
-    *height = 0;
-
-    if (gSdlRenderer != NULL) {
-        SDL_GetRendererOutputSize(gSdlRenderer, width, height);
-    }
-}
-
 void renderPresent()
 {
     SDL_UpdateTexture(gSdlTexture, NULL, gSdlTextureSurface->pixels, gSdlTextureSurface->pitch);
     SDL_RenderClear(gSdlRenderer);
 
-    int outW;
-    int outH;
-    if (SDL_GetRendererOutputSize(gSdlRenderer, &outW, &outH) != 0) {
-        outW = -1;
-        outH = -1;
-    }
-
-    const int contentW = screenGetWidth();
-    const int contentH = screenGetHeight();
-
-    SDL_Rect src = { 0, 0, contentW, contentH };
-    SDL_Rect dest = { 0, 0, outW, outH };
-
-    if (outW > 0 && outH > 0 && contentW > 0 && contentH > 0) {
-        if (gGameplayView) {
-            // Fill the square screen without distortion by center-cropping
-            // the 4:3 frame (uniform scale, height fills, crop left/right).
-            int cropW = outW * contentH / outH;
-            if (cropW > contentW) {
-                cropW = contentW;
-            }
-            src.x = (contentW - cropW) / 2;
-            src.w = cropW;
-        } else {
-            // Letterbox the 4:3 content, centered, with black bars.
-            int scaleW = outW / contentW;
-            int scaleH = outH / contentH;
-            int scale = scaleW < scaleH ? scaleW : scaleH;
-            if (scale < 1) {
-                scale = 1;
-            }
-            dest.w = contentW * scale;
-            dest.h = contentH * scale;
-            dest.x = (outW - dest.w) / 2;
-            dest.y = (outH - dest.h) / 2;
-        }
-    }
-
-    SDL_RenderCopy(gSdlRenderer, gSdlTexture, &src, &dest);
+    SDL_RenderCopy(gSdlRenderer, gSdlTexture, NULL, NULL);
     SDL_RenderPresent(gSdlRenderer);
 }
 

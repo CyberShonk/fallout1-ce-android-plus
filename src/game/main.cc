@@ -12,6 +12,7 @@
 
 #include <limits.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "game/amutex.h"
 #include "game/art.h"
@@ -318,12 +319,22 @@ static void main_game_loop()
     main_game_paused = 0;
 
     scr_enable();
-    svga_set_gameplay_view(true);
 
     while (game_user_wants_to_quit == 0) {
         sharedFpsLimiter.mark();
 
         int keyCode = get_input();
+        if (keyCode == -1) {
+            if (controller_pressed(SDL_CONTROLLER_BUTTON_Y)) {
+                keyCode = KEY_LOWERCASE_I;
+            } else if (controller_pressed(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) {
+                keyCode = KEY_LOWERCASE_C;
+            } else if (controller_pressed(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) {
+                keyCode = KEY_LOWERCASE_P;
+            } else if (controller_pressed(SDL_CONTROLLER_BUTTON_START)) {
+                keyCode = KEY_ESCAPE;
+            }
+        }
         game_handle_input(keyCode, false);
 
         scripts_check_state();
@@ -344,7 +355,6 @@ static void main_game_loop()
     }
 
     scr_disable();
-    svga_set_gameplay_view(false);
 
     if (cursorWasHidden) {
         mouse_hide();
