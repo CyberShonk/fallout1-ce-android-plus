@@ -414,6 +414,12 @@ void mouse_hide()
 }
 
 // 0x4B4DD8
+bool gnw_controller_active();
+
+// Touch gesture coordinates are in physical window space; convert to the
+// logical screen space the mouse lives in.
+void svga_renderer_output_size(int* width, int* height);
+
 void mouse_info()
 {
     if (!have_mouse) {
@@ -435,12 +441,25 @@ void mouse_info()
 
         switch (gesture.type) {
         case kTap:
+        {
+            int outW;
+            int outH;
+            svga_renderer_output_size(&outW, &outH);
+
+            if (outW <= 0 || outH <= 0) {
+                break;
+            }
+
+            int tapX = gesture.x * screenGetWidth() / outW;
+            int tapY = gesture.y * screenGetHeight() / outH;
+
             if (gesture.numberOfTouches == 1) {
-                mouse_simulate_input(0, 0, MOUSE_STATE_LEFT_BUTTON_DOWN);
+                mouse_simulate_input(tapX - mouse_x, tapY - mouse_y, MOUSE_STATE_LEFT_BUTTON_DOWN);
             } else if (gesture.numberOfTouches == 2) {
-                mouse_simulate_input(0, 0, MOUSE_STATE_RIGHT_BUTTON_DOWN);
+                mouse_simulate_input(tapX - mouse_x, tapY - mouse_y, MOUSE_STATE_RIGHT_BUTTON_DOWN);
             }
             break;
+        }
         case kLongPress:
         case kPan:
             if (gesture.state == kBegan) {
@@ -473,6 +492,14 @@ void mouse_info()
             break;
         }
 
+        return;
+    }
+
+    // The controller feeds mouse_simulate_input directly in process_bk();
+    // running the touch/mouse path here would wipe its button edges.
+    // Touch gestures are consumed above, so the guard only skips the idle
+    // mouse-state query that would cancel the controller's held buttons.
+    if (gnw_controller_active()) {
         return;
     }
 

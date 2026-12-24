@@ -43,6 +43,9 @@ typedef struct funcdata {
 
 typedef funcdata* FuncPtr;
 
+static const int CONTROLLER_CURSOR_STEP = 4;
+static SDL_GameController* gController = NULL;
+
 static int get_input_buffer();
 static void pause_game();
 static int default_pause_window();
@@ -51,6 +54,12 @@ static void GNW95_build_key_map();
 static void GNW95_process_key(KeyboardData* data);
 
 static void idleImpl();
+static void process_controller_input();
+
+bool gnw_controller_active()
+{
+    return gController != NULL;
+}
 
 // 0x539D6C
 static IdleFunc* idle_func = NULL;
@@ -129,6 +138,12 @@ int GNW_input_init(int use_msec_timer)
         return -1;
     }
 
+    if ((SDL_WasInit(SDL_INIT_GAMECONTROLLER) & SDL_INIT_GAMECONTROLLER) == 0) {
+        SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
+    }
+    gController = SDL_GameControllerOpen(0);
+    // NULL controller is non-fatal; game stays mouse/touch-only.
+
     if (GNW_kb_set() == -1) {
         return -1;
     }
@@ -165,6 +180,11 @@ int GNW_input_init(int use_msec_timer)
 // 0x4B3390
 void GNW_input_exit()
 {
+    if (gController != NULL) {
+        SDL_GameControllerClose(gController);
+        gController = NULL;
+    }
+
     // NOTE: Uninline.
     GNW95_input_exit();
     GNW_mouse_exit();
@@ -214,6 +234,8 @@ void get_input_position(int* x, int* y)
 void process_bk()
 {
     int v1;
+
+    process_controller_input();
 
     GNW_do_bk_process();
 
@@ -1076,6 +1098,47 @@ int GNW95_input_init()
 // 0x4B446C
 void GNW95_input_exit()
 {
+}
+
+static void process_controller_input()
+{
+    if (gController == NULL) {
+        return;
+    }
+
+    int dx = 0;
+    int dy = 0;
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_UP)) {
+        dy -= CONTROLLER_CURSOR_STEP;
+    }
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) {
+        dy += CONTROLLER_CURSOR_STEP;
+    }
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) {
+        dx -= CONTROLLER_CURSOR_STEP;
+    }
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) {
+        dx += CONTROLLER_CURSOR_STEP;
+    }
+
+    int buttons = 0;
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_A)) {
+        buttons |= MOUSE_STATE_LEFT_BUTTON_DOWN;
+    }
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_B)) {
+        buttons |= MOUSE_STATE_RIGHT_BUTTON_DOWN;
+    }
+
+    mouse_simulate_input(dx, dy, buttons);
+
+    if (SDL_GameControllerGetButton(gController, SDL_CONTROLLER_BUTTON_X)) {
+        KeyboardData data;
+        data.key = SDL_SCANCODE_ESCAPE;
+        data.down = 1;
+        GNW95_process_key(&data);
+        data.down = 0;
+        GNW95_process_key(&data);
+    }
 }
 
 // 0x4B4538

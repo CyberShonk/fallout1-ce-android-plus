@@ -25,6 +25,15 @@ SDL_Surface* gSdlTextureSurface = NULL;
 // TODO: Remove once migration to update-render cycle is completed.
 FpsLimiter sharedFpsLimiter;
 
+// True while the gameplay view is active (set by main_game_loop());
+// false for menus, dialogues and movies.
+static bool gGameplayView = false;
+
+void svga_set_gameplay_view(bool enabled)
+{
+    gGameplayView = enabled;
+}
+
 // 0x4CB310
 void GNW95_SetPaletteEntries(unsigned char* palette, int start, int count)
 {
@@ -179,10 +188,6 @@ static bool createRenderer(int width, int height)
         return false;
     }
 
-    if (SDL_RenderSetLogicalSize(gSdlRenderer, width, height) != 0) {
-        return false;
-    }
-
     gSdlTexture = SDL_CreateTexture(gSdlRenderer, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, width, height);
     if (gSdlTexture == NULL) {
         return false;
@@ -225,11 +230,60 @@ void handleWindowSizeChanged()
     createRenderer(screenGetWidth(), screenGetHeight());
 }
 
+void svga_renderer_output_size(int* width, int* height)
+{
+    *width = 0;
+    *height = 0;
+
+    if (gSdlRenderer != NULL) {
+        SDL_GetRendererOutputSize(gSdlRenderer, width, height);
+    }
+}
+
 void renderPresent()
 {
     SDL_UpdateTexture(gSdlTexture, NULL, gSdlTextureSurface->pixels, gSdlTextureSurface->pitch);
     SDL_RenderClear(gSdlRenderer);
-    SDL_RenderCopy(gSdlRenderer, gSdlTexture, NULL, NULL);
+
+    int outW;
+    int outH;
+    if (SDL_GetRendererOutputSize(gSdlRenderer, &outW, &outH) != 0) {
+        outW = -1;
+        outH = -1;
+    }
+
+    const int contentW = screenGetWidth();
+    const int contentH = screenGetHeight();
+
+    SDL_Rect src = { 0, 0, contentW, contentH };
+    SDL_Rect dest = { 0, 0, outW, outH };
+
+    if (outW > 0 && outH > 0 && contentW > 0 && contentH > 0) {
+        if (gGameplayView) {
+            // Fill the square screen without distortion by center-cropping
+            // the 4:3 frame (uniform scale, height fills, crop left/right).
+            int cropW = outW * contentH / outH;
+            if (cropW > contentW) {
+                cropW = contentW;
+            }
+            src.x = (contentW - cropW) / 2;
+            src.w = cropW;
+        } else {
+            // Letterbox the 4:3 content, centered, with black bars.
+            int scaleW = outW / contentW;
+            int scaleH = outH / contentH;
+            int scale = scaleW < scaleH ? scaleW : scaleH;
+            if (scale < 1) {
+                scale = 1;
+            }
+            dest.w = contentW * scale;
+            dest.h = contentH * scale;
+            dest.x = (outW - dest.w) / 2;
+            dest.y = (outH - dest.h) / 2;
+        }
+    }
+
+    SDL_RenderCopy(gSdlRenderer, gSdlTexture, &src, &dest);
     SDL_RenderPresent(gSdlRenderer);
 }
 

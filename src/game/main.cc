@@ -318,6 +318,7 @@ static void main_game_loop()
     main_game_paused = 0;
 
     scr_enable();
+    svga_set_gameplay_view(true);
 
     while (game_user_wants_to_quit == 0) {
         sharedFpsLimiter.mark();
@@ -343,6 +344,7 @@ static void main_game_loop()
     }
 
     scr_disable();
+    svga_set_gameplay_view(false);
 
     if (cursorWasHidden) {
         mouse_hide();
